@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vivitv.app.PlaybackSession
+import com.vivitv.app.ui.DotsVerticalIcon
+import com.vivitv.app.ui.NextTrackVectorIcon
+import com.vivitv.app.ui.PrevTrackVectorIcon
 import com.vivitv.app.ui.formatSize
 import com.vivitv.app.ui.theme.ViviColors
 import com.vivitv.app.ui.theme.ViviFocusBorder
@@ -321,9 +324,9 @@ fun PlayerScreen(
             }
         }
 
-        // Animated Bottom Controls (minimalist seek bar + clean icon buttons)
+        // Animated Bottom Controls (matches player.jpg 1:1: inline timestamps + centered transport + far-right 3-dot)
         AnimatedVisibility(
-            visible = osdVisible && menuPage == null,
+            visible = osdVisible || menuPage != null,
             enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -332,123 +335,127 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE0000000))))
-                    .padding(horizontal = 36.dp, vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 36.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Clean Timestamps (shows orange preview time while scrubbing)
                 val displayPos = scrubPreviewSec ?: playerState.positionSec
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = formatSeconds(displayPos),
-                        color = if (scrubPreviewSec != null) ViviColors.Orange else Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(formatSeconds(playerState.durationSec), color = ViviColors.TextSecondary, fontSize = 13.sp)
-                }
-
-                // Focusable Seek Bar with smooth preview scrubbing & animated thumb
                 val progress = if (playerState.durationSec > 0.0) {
                     (displayPos / playerState.durationSec).toFloat().coerceIn(0f, 1f)
                 } else 0f
                 var seekBarFocused by remember { mutableStateOf(false) }
-                val barHeight by animateDpAsState(if (seekBarFocused) 8.dp else 4.dp, label = "barH")
-                val thumbSize by animateDpAsState(if (seekBarFocused) 18.dp else 10.dp, label = "thumbS")
+                val barHeight by animateDpAsState(if (seekBarFocused) 7.dp else 5.dp, label = "barH")
+                val thumbSize by animateDpAsState(if (seekBarFocused) 18.dp else 14.dp, label = "thumbS")
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .focusRequester(seekBarFocus)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (seekBarFocused) Color(0x22F97316) else Color.Transparent)
-                        .onFocusChanged { seekBarFocused = it.isFocused }
-                        .focusable()
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (!seekBarFocused) return@onPreviewKeyEvent false
-                            val native = keyEvent.nativeKeyEvent
-                            if (native.action == KeyEvent.ACTION_DOWN) {
-                                val step = if (native.repeatCount >= 5) 30.0 else 10.0
-                                val maxDur = playerState.durationSec.coerceAtLeast(0.0)
-                                when (native.keyCode) {
-                                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                        val base = scrubPreviewSec ?: playerState.positionSec
-                                        scrubPreviewSec = (base - step).coerceIn(0.0, maxDur)
-                                        osdInteractionTick++
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                        val base = scrubPreviewSec ?: playerState.positionSec
-                                        scrubPreviewSec = (base + step).coerceIn(0.0, maxDur)
-                                        osdInteractionTick++
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                        scrubPreviewSec?.let { controller.seekAbsolute(it); scrubPreviewSec = null }
-                                        runCatching { playPauseFocus.requestFocus() }
-                                        osdInteractionTick++
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                                        val pending = scrubPreviewSec
-                                        if (pending != null) {
-                                            controller.seekAbsolute(pending)
-                                            scrubPreviewSec = null
-                                        } else {
-                                            controller.togglePlayPause()
-                                        }
-                                        osdInteractionTick++
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else if (native.action == KeyEvent.ACTION_UP &&
-                                (native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-                            ) {
-                                scrubPreviewSec?.let {
-                                    controller.seekAbsolute(it)
-                                    scrubPreviewSec = null
-                                }
-                                true
-                            } else false
-                        }
-                        .padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.CenterStart
+                // Inline Timestamps + Seek Bar (00:42:18  [━━━━━●──────]  02:14:05)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    val trackWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(barHeight)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = ViviColors.Orange,
-                        trackColor = Color(0x55FFFFFF)
+                    Text(
+                        text = formatSeconds(displayPos),
+                        color = if (scrubPreviewSec != null) ViviColors.Orange else Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                    Box(
+
+                    BoxWithConstraints(
                         modifier = Modifier
-                            .offset(x = trackWidth * progress)
-                            .size(thumbSize)
-                            .clip(CircleShape)
-                            .background(if (seekBarFocused) Color.White else ViviColors.Orange)
-                            .border(2.dp, ViviColors.Orange, CircleShape)
+                            .weight(1f)
+                            .height(26.dp)
+                            .focusRequester(seekBarFocus)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (seekBarFocused) Color(0x22F97316) else Color.Transparent)
+                            .onFocusChanged { seekBarFocused = it.isFocused }
+                            .focusable()
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (!seekBarFocused) return@onPreviewKeyEvent false
+                                val native = keyEvent.nativeKeyEvent
+                                if (native.action == KeyEvent.ACTION_DOWN) {
+                                    val step = if (native.repeatCount >= 5) 30.0 else 10.0
+                                    val maxDur = playerState.durationSec.coerceAtLeast(0.0)
+                                    when (native.keyCode) {
+                                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                            val base = scrubPreviewSec ?: playerState.positionSec
+                                            scrubPreviewSec = (base - step).coerceIn(0.0, maxDur)
+                                            osdInteractionTick++
+                                            true
+                                        }
+                                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                            val base = scrubPreviewSec ?: playerState.positionSec
+                                            scrubPreviewSec = (base + step).coerceIn(0.0, maxDur)
+                                            osdInteractionTick++
+                                            true
+                                        }
+                                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                            scrubPreviewSec?.let { controller.seekAbsolute(it); scrubPreviewSec = null }
+                                            runCatching { playPauseFocus.requestFocus() }
+                                            osdInteractionTick++
+                                            true
+                                        }
+                                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                            val pending = scrubPreviewSec
+                                            if (pending != null) {
+                                                controller.seekAbsolute(pending)
+                                                scrubPreviewSec = null
+                                            } else {
+                                                controller.togglePlayPause()
+                                            }
+                                            osdInteractionTick++
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else if (native.action == KeyEvent.ACTION_UP &&
+                                    (native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                                ) {
+                                    scrubPreviewSec?.let {
+                                        controller.seekAbsolute(it)
+                                        scrubPreviewSec = null
+                                    }
+                                    true
+                                } else false
+                            }
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        val trackWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(barHeight)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = ViviColors.Orange,
+                            trackColor = Color(0x55FFFFFF)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .offset(x = trackWidth * progress)
+                                .size(thumbSize)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+
+                    Text(
+                        text = formatSeconds(playerState.durationSec),
+                        color = Color(0xDDFFFFFF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                // Clean Icon-Only Transport Row + 3-Dot Side Menu
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // Centered Transport Row + Far-Right 3-Dot Menu
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconControlButton("⏮", onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = onPrev)
+                        MinimalVectorButton(onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = onPrev) {
+                            PrevTrackVectorIcon(22.dp, Color.White)
+                        }
                         CutoutSkipButton("-10", onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = { controller.seekRelative(-10) })
                         PlayPauseCircleButton(
                             isPlaying = playerState.isPlaying,
@@ -457,54 +464,57 @@ fun PlayerScreen(
                             onClick = { controller.togglePlayPause() }
                         )
                         CutoutSkipButton("+10", onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = { controller.seekRelative(10) })
-                        IconControlButton("⏭", onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = onNext)
+                        MinimalVectorButton(onUp = { runCatching { seekBarFocus.requestFocus() } }, onClick = onNext) {
+                            NextTrackVectorIcon(22.dp, Color.White)
+                        }
                     }
 
                     Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (session.queue.size > 1) {
                             IconControlButton(
-                                icon = "☰",
+                                icon = "≡",
                                 onUp = { runCatching { seekBarFocus.requestFocus() } },
                                 onClick = { menuPage = SideMenuPage.QUEUE }
                             )
                         }
-                        IconControlButton(
-                            icon = "⋮",
+                        MinimalVectorButton(
                             onUp = { runCatching { seekBarFocus.requestFocus() } },
                             onClick = {
                                 controller.refreshTracks()
                                 streamInfo = controller.getVideoStreamInfo()
-                                menuPage = SideMenuPage.ROOT
+                                menuPage = if (menuPage == SideMenuPage.ROOT) null else SideMenuPage.ROOT
                             }
-                        )
+                        ) {
+                            DotsVerticalIcon(22.dp, Color.White)
+                        }
                     }
                 }
             }
         }
 
-        // Animated Right-Side 3-Dot Menu Drawer
+        // Animated Floating Top-Right Options Drawer (matches player.jpg 1:1)
         AnimatedVisibility(
             visible = menuPage != null,
             enter = slideInHorizontally(tween(220)) { it } + fadeIn(tween(180)),
             exit = slideOutHorizontally(tween(180)) { it } + fadeOut(tween(150)),
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .padding(18.dp)
+                .align(Alignment.TopEnd)
+                .padding(top = 24.dp, end = 28.dp, bottom = 120.dp)
         ) {
             val page = menuPage ?: SideMenuPage.ROOT
             Column(
                 modifier = Modifier
-                    .width(330.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEE111319))
-                    .border(1.dp, ViviColors.BorderSubtle, RoundedCornerShape(16.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .width(310.dp)
+                    .wrapContentHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xE81C1A19))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     text = when (page) {
@@ -518,52 +528,52 @@ fun PlayerScreen(
                         SideMenuPage.QUEUE -> "Queue"
                     },
                     color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
                 )
 
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     when (page) {
                         SideMenuPage.ROOT -> {
                             item {
-                                DrawerRow("🔊  Audio & Language", modifier = Modifier.focusRequester(drawerFocus)) {
+                                DrawerRow("Audio & Language", modifier = Modifier.focusRequester(drawerFocus)) {
                                     controller.refreshTracks()
                                     menuPage = SideMenuPage.AUDIO
                                 }
                             }
                             item {
-                                DrawerRow("💬  Subtitles") {
+                                DrawerRow("Subtitles") {
                                     controller.refreshTracks()
                                     menuPage = SideMenuPage.SUBTITLES
                                 }
                             }
                             item {
-                                DrawerRow("⚡  Playback Speed  (${playerState.playbackSpeed}x)") {
+                                DrawerRow("Playback Speed (${playerState.playbackSpeed}x)") {
                                     menuPage = SideMenuPage.SPEED
                                 }
                             }
                             item {
-                                DrawerRow("🔖  Bookmarks  (${bookmarks.size})") {
+                                DrawerRow("Bookmarks (${bookmarks.size})") {
                                     menuPage = SideMenuPage.BOOKMARKS
                                 }
                             }
                             item {
-                                DrawerRow("📑  Save to Playlist") {
+                                DrawerRow("Save to Playlist") {
                                     menuPage = SideMenuPage.PLAYLIST
                                 }
                             }
                             item {
-                                DrawerRow("↺  Restart from Beginning") {
+                                DrawerRow("Restart from Beginning") {
                                     controller.seekAbsolute(0.0)
                                     menuPage = null
                                     osdVisible = false
                                 }
                             }
                             item {
-                                DrawerRow("ℹ   Video Information") {
+                                DrawerRow("Video Information") {
                                     streamInfo = controller.getVideoStreamInfo()
                                     menuPage = SideMenuPage.INFO
                                 }
@@ -848,6 +858,43 @@ private fun CutoutSkipButton(
 }
 
 @Composable
+private fun MinimalVectorButton(
+    modifier: Modifier = Modifier,
+    onUp: () -> Unit = {},
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.18f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 450f),
+        label = "vecScale"
+    )
+    Box(
+        modifier = modifier
+            .scale(scale)
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (focused) Color(0x33F97316) else Color.Transparent)
+            .then(if (focused) Modifier.border(2.dp, ViviColors.Orange, CircleShape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                    ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                ) {
+                    onUp()
+                    true
+                } else false
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        icon()
+    }
+}
+
+@Composable
 private fun IconControlButton(
     icon: String,
     primary: Boolean = false,
@@ -906,9 +953,9 @@ private fun DrawerRow(
         label = "rowScale"
     )
     val bg = when {
+        focused -> Color(0x669A4315)
         selected -> ViviColors.Orange
-        focused -> ViviColors.CardFocused
-        else -> Color(0x1AFFFFFF)
+        else -> Color.Transparent
     }
     Box(
         modifier = modifier
@@ -916,11 +963,11 @@ private fun DrawerRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .then(if (focused) Modifier.border(ViviFocusBorder, RoundedCornerShape(10.dp)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, ViviColors.Orange, RoundedCornerShape(10.dp)) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             text = label,

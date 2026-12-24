@@ -194,7 +194,6 @@ fun LibraryScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
     item: MediaItem,
@@ -206,20 +205,23 @@ fun MediaCard(
     Column(
         modifier = modifier
             .alpha(if (item.isAvailable) 1f else 0.55f)
-            .clip(ViviCardShape)
-            .background(if (cardFocused) ViviColors.CardFocused else ViviColors.CardSurface)
-            .border(if (cardFocused) ViviFocusBorder else ViviSubtleBorder, ViviCardShape)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (cardFocused) ViviColors.CardSurface else Color.Transparent)
+            .then(if (cardFocused) Modifier.border(ViviFocusBorder, RoundedCornerShape(14.dp)) else Modifier)
             .onFocusChanged { cardFocused = it.isFocused }
             .focusable()
             .tvClickable(
                 onClick = onPlay,
                 onLongClick = onAddToPlaylist
             )
+            .padding(if (cardFocused) 6.dp else 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(122.dp)
+                .height(132.dp)
+                .clip(RoundedCornerShape(10.dp))
         ) {
             MediaThumbnail(
                 filePath = item.uri,
@@ -245,15 +247,17 @@ fun MediaCard(
                     progress = { pct },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                         .fillMaxWidth()
-                        .height(4.dp),
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(2.dp)),
                     color = ViviColors.Orange,
-                    trackColor = Color(0x66000000)
+                    trackColor = Color(0x66FFFFFF)
                 )
             }
         }
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
@@ -264,28 +268,16 @@ fun MediaCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = item.folderPath,
-                    color = ViviColors.TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = listOfNotNull(item.videoCodec, item.audioCodec).joinToString(" • ").ifBlank { formatSize(item.sizeBytes) },
-                    color = ViviColors.TextMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = listOfNotNull(
+                    formatSize(item.sizeBytes).takeIf { it.isNotBlank() },
+                    item.videoCodec
+                ).joinToString(" • ").ifBlank { item.folderPath },
+                color = ViviColors.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -321,6 +313,7 @@ fun FilterChip(
 fun TvActionButton(
     label: String,
     primary: Boolean = false,
+    outlinedOrange: Boolean = false,
     danger: Boolean = false,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
@@ -330,22 +323,28 @@ fun TvActionButton(
     val bg = when {
         danger && focused -> ViviColors.OfflineRed
         primary -> ViviColors.Orange
+        outlinedOrange -> ViviColors.OrangePillBg
         focused -> ViviColors.CardFocused
-        else -> Color(0x1FFFFFFF)
+        else -> ViviColors.PillSurface
+    }
+    val border = when {
+        focused -> ViviFocusBorder
+        outlinedOrange -> androidx.compose.foundation.BorderStroke(1.5.dp, ViviColors.Orange)
+        else -> ViviSubtleBorder
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .then(if (focused) Modifier.border(ViviFocusBorder, RoundedCornerShape(8.dp)) else Modifier)
+            .border(border, RoundedCornerShape(999.dp))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 5.dp else 9.dp)
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp)
     ) {
         Text(
             text = label,
-            color = Color.White,
+            color = if (outlinedOrange && !focused) ViviColors.Orange else Color.White,
             fontSize = if (compact) 12.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1

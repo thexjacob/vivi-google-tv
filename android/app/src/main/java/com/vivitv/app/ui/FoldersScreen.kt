@@ -100,9 +100,9 @@ fun FoldersScreen(
                 }
                 if (currentPath != null) {
                     Spacer(Modifier.width(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TvActionButton(
-                            label = "↑ Up (..)",
+                            label = "↑ Up",
                             modifier = Modifier
                                 .focusRequester(contentFocusRequester)
                                 .focusProperties { left = railFocusRequester },
@@ -113,8 +113,8 @@ fun FoldersScreen(
                             onClick = { tiledLayout = !tiledLayout }
                         )
                         TvActionButton(
-                            label = if (isCurrentPinned) "★ Pinned" else "☆ Pin Folder",
-                            primary = isCurrentPinned,
+                            label = if (isCurrentPinned) "★ Pinned" else "☆ Pin",
+                            outlinedOrange = isCurrentPinned,
                             onClick = onTogglePinFolder
                         )
                         TvActionButton(
@@ -286,11 +286,11 @@ fun FoldersScreen(
                                     .onFocusChanged { focused = it.isFocused }
                                     .focusable()
                                     .clickable { onOpenDirectory(dir.path) }
-                                    .padding(14.dp),
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text("📁", fontSize = 20.sp)
+                                FolderVectorIcon(size = 26.dp, color = ViviColors.Orange)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = dir.name,
@@ -339,15 +339,17 @@ fun FoldersScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .then(if (colIdx == 0) Modifier.focusProperties { left = railFocusRequester } else Modifier)
-                                        .clip(ViviCardShape)
-                                        .background(if (focused) ViviColors.CardFocused else ViviColors.CardSurface)
-                                        .border(if (focused) ViviFocusBorder else ViviSubtleBorder, ViviCardShape)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (focused) ViviColors.CardSurface else androidx.compose.ui.graphics.Color.Transparent)
+                                        .then(if (focused) Modifier.border(ViviFocusBorder, RoundedCornerShape(14.dp)) else Modifier)
                                         .onFocusChanged { focused = it.isFocused }
                                         .focusable()
                                         .tvClickable(
                                             onClick = { onPlayFile(file) },
                                             onLongClick = { onAddFileToPlaylist(file) }
                                         )
+                                        .padding(if (focused) 6.dp else 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     MediaThumbnail(
                                         filePath = file.path,
@@ -355,16 +357,17 @@ fun FoldersScreen(
                                         mediaType = file.mediaType ?: MediaType.VIDEO,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(116.dp)
+                                            .height(132.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                     )
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
                                             text = file.name,
                                             color = ViviColors.TextPrimary,
-                                            fontSize = 13.sp,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -372,7 +375,7 @@ fun FoldersScreen(
                                         Text(
                                             text = formatSize(file.sizeBytes),
                                             color = ViviColors.TextSecondary,
-                                            fontSize = 11.sp
+                                            fontSize = 12.sp
                                         )
                                     }
                                 }

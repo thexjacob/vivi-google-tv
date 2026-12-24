@@ -72,50 +72,42 @@ fun ViviTvApp(
 
     Box(modifier = Modifier.fillMaxSize().background(ViviColors.Background)) {
         Row(modifier = Modifier.fillMaxSize()) {
-            // Left Navigation Rail
+            // Left Navigation Rail (matches middle screenshot: clean VIVI TV brand + rounded orange active pill)
             Column(
                 modifier = Modifier
-                    .width(220.dp)
+                    .width(210.dp)
                     .fillMaxHeight()
                     .focusGroup()
                     .background(ViviColors.RailSurface)
-                    .border(width = 1.dp, color = ViviColors.BorderSubtle)
-                    .padding(18.dp),
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     // Brand
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ViviColors.Orange),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("V", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        }
-                        Column {
-                            Text("Vivi TV", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("Rust + libmpv", color = ViviColors.TextSecondary, fontSize = 11.sp)
-                        }
+                        ViviLogoIcon(size = 24.dp, color = ViviColors.Orange)
+                        Text(
+                            text = "VIVI TV",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
                     }
 
-                    // Nav Items
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TvNavTab.entries.forEach { tab ->
+                    // Top Nav Items (Search, Library, Folders, Playlists)
+                    val topTabs = listOf(TvNavTab.SEARCH, TvNavTab.LIBRARY, TvNavTab.FOLDERS, TvNavTab.PLAYLISTS)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        topTabs.forEach { tab ->
                             val isActive = uiState.activeTab == tab
                             var isFocused by remember { mutableStateOf(false) }
-                            val icon = when (tab) {
-                                TvNavTab.SEARCH -> "🔍"
-                                TvNavTab.LIBRARY -> "🎬"
-                                TvNavTab.FOLDERS -> "📁"
-                                TvNavTab.PLAYLISTS -> "📑"
-                                TvNavTab.SOURCES -> "💾"
+                            val iconColor = when {
+                                isActive || isFocused -> ViviColors.Orange
+                                else -> ViviColors.TextSecondary
                             }
                             Row(
                                 modifier = Modifier
@@ -130,57 +122,85 @@ fun ViviTvApp(
                                             false
                                         }
                                     }
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(999.dp))
                                     .background(
                                         when {
-                                            isFocused -> ViviColors.OrangeSoft
-                                            isActive -> Color(0x18FFFFFF)
+                                            isFocused -> ViviColors.OrangePillBg
+                                            isActive -> ViviColors.OrangePillBg
                                             else -> Color.Transparent
                                         }
                                     )
-                                    .then(if (isFocused) Modifier.border(ViviFocusBorder, RoundedCornerShape(10.dp)) else Modifier)
+                                    .then(if (isFocused) Modifier.border(ViviFocusBorder, RoundedCornerShape(999.dp)) else Modifier)
                                     .onFocusChanged { isFocused = it.isFocused }
                                     .focusable()
                                     .clickable { viewModel.selectTab(tab) }
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text(icon, fontSize = 15.sp)
+                                when (tab) {
+                                    TvNavTab.SEARCH -> SearchVectorIcon(18.dp, iconColor)
+                                    TvNavTab.LIBRARY -> HomeVectorIcon(18.dp, iconColor)
+                                    TvNavTab.FOLDERS -> FolderVectorIcon(18.dp, iconColor)
+                                    TvNavTab.PLAYLISTS -> PlaylistVectorIcon(18.dp, iconColor)
+                                    TvNavTab.SOURCES -> DriveVectorIcon(18.dp, iconColor)
+                                }
                                 Text(
                                     text = tab.label,
                                     color = if (isActive || isFocused) Color.White else ViviColors.TextSecondary,
                                     fontSize = 14.sp,
-                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
+                                    fontWeight = if (isActive || isFocused) FontWeight.SemiBold else FontWeight.Medium
                                 )
                             }
                         }
                     }
                 }
 
-                // Bottom Drive Status Pill
-                val onlineCount = uiState.sources.count { it.isOnline }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x12FFFFFF))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = if (onlineCount > 0) "$onlineCount Drive Online" else "No Drive Mounted",
-                        color = if (onlineCount > 0) ViviColors.OnlineGreen else ViviColors.TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${uiState.mediaItems.size} items • ${uiState.playlists.size} playlists",
-                        color = ViviColors.TextMuted,
-                        fontSize = 11.sp
-                    )
+                // Bottom Drives & NAS item (like Settings in middle screenshot) + online dot
+                run {
+                    val isActive = uiState.activeTab == TvNavTab.SOURCES
+                    var isFocused by remember { mutableStateOf(false) }
+                    val onlineCount = uiState.sources.count { it.isOnline }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isActive) Modifier.focusRequester(railFocusRequester) else Modifier)
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                                ) {
+                                    runCatching { contentFocusRequester.requestFocus() }.isSuccess
+                                } else false
+                            }
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isActive || isFocused) ViviColors.OrangePillBg else Color.Transparent)
+                            .then(if (isFocused) Modifier.border(ViviFocusBorder, RoundedCornerShape(999.dp)) else Modifier)
+                            .onFocusChanged { isFocused = it.isFocused }
+                            .focusable()
+                            .clickable { viewModel.selectTab(TvNavTab.SOURCES) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        DriveVectorIcon(18.dp, if (isActive || isFocused) ViviColors.Orange else ViviColors.TextSecondary)
+                        Text(
+                            text = "Drives & NAS",
+                            color = if (isActive || isFocused) Color.White else ViviColors.TextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = if (isActive || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (onlineCount > 0) ViviColors.OnlineGreen else ViviColors.TextMuted)
+                        )
+                    }
                 }
             }
+            // Subtle vertical divider between rail and content
+            Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(ViviColors.BorderSubtle))
 
             // Right Content Panel
             Box(modifier = Modifier.weight(1f).fillMaxHeight().focusGroup()) {
