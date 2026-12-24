@@ -220,7 +220,6 @@ fun ViviTvApp(
                         onFilterChange = { viewModel.setMediaFilter(it) },
                         onPlayItem = { list, idx -> viewModel.startPlayback(list, idx) },
                         onAddToPlaylist = { viewModel.promptAddToPlaylist(it) },
-                        onOpenSearch = { viewModel.selectTab(TvNavTab.SEARCH) },
                         onOpenDrives = { viewModel.selectTab(TvNavTab.SOURCES) }
                     )
                     TvNavTab.FOLDERS -> FoldersScreen(

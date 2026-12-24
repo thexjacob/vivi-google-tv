@@ -117,7 +117,7 @@ fun PlaylistsScreen(
                 if (uiState.pinnedFolders.isNotEmpty()) {
                     item {
                         Text(
-                            "★ SAVED FOLDERS",
+                            "SAVED FOLDERS",
                             color = ViviColors.Orange,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -141,7 +141,7 @@ fun PlaylistsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("📁", fontSize = 14.sp)
+                            FolderVectorIcon(size = 16.dp, color = ViviColors.Orange)
                             Text(
                                 text = folder.label,
                                 color = ViviColors.TextPrimary,
@@ -186,7 +186,7 @@ fun PlaylistsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (detail.items.isNotEmpty()) {
                                 TvActionButton(
-                                    label = "▶ Play All",
+                                    label = "Play All",
                                     primary = true,
                                     onClick = { onPlayQueue(detail.items, 0) }
                                 )

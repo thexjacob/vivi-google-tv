@@ -222,25 +222,25 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                             controller.seekRelative(10)
-                            hudBadge = "+10s ⏩"
+                            hudBadge = "+10s"
                             true
                         }
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
                             controller.seekRelative(-10)
-                            hudBadge = "⏪ -10s"
+                            hudBadge = "-10s"
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!osdVisible && menuPage == null) {
                                 controller.seekRelative(-10)
-                                hudBadge = "⏪ -10s"
+                                hudBadge = "-10s"
                                 true
                             } else false
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!osdVisible && menuPage == null) {
                                 controller.seekRelative(10)
-                                hudBadge = "+10s ⏩"
+                                hudBadge = "+10s"
                                 true
                             } else false
                         }
@@ -651,7 +651,7 @@ fun PlayerScreen(
                                 ) {
                                     val posMs = (playerState.positionSec * 1000).toLong()
                                     onAddBookmark(currentItem.id, posMs, "Bookmark $currentTs")
-                                    hudBadge = "🔖 Saved $currentTs"
+                                    hudBadge = "Saved $currentTs"
                                 }
                             }
                             itemsIndexed(bookmarks) { _, bm ->

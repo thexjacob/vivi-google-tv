@@ -163,7 +163,7 @@ fun FoldersScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("★", color = ViviColors.Orange, fontSize = 18.sp)
+                                FolderVectorIcon(size = 20.dp, color = ViviColors.Orange)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = pinned.label,
@@ -231,7 +231,13 @@ fun FoldersScreen(
                                     .padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("💾  ${drive.label}", color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    DriveVectorIcon(size = 20.dp, color = ViviColors.Orange)
+                                    Text(drive.label, color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                }
                                 Text(drive.path, color = ViviColors.TextSecondary, fontSize = 12.sp)
                                 Text(
                                     text = if (drive.isReadable) "Ready to browse" else "Needs All Files permission",

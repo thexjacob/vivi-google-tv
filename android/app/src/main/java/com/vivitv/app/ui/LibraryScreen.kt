@@ -43,7 +43,6 @@ fun LibraryScreen(
     onFilterChange: (MediaType?) -> Unit,
     onPlayItem: (List<MediaItem>, Int) -> Unit,
     onAddToPlaylist: (MediaItem) -> Unit,
-    onOpenSearch: () -> Unit,
     onOpenDrives: () -> Unit
 ) {
     val rows = remember(uiState.mediaItems) { uiState.mediaItems.chunked(3) }
@@ -71,16 +70,11 @@ fun LibraryScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        label = "🔍 Search",
-                        selected = false,
+                        label = "All",
+                        selected = uiState.mediaFilter == null,
                         modifier = Modifier
                             .focusRequester(contentFocusRequester)
                             .focusProperties { left = railFocusRequester },
-                        onClick = onOpenSearch
-                    )
-                    FilterChip(
-                        label = "All",
-                        selected = uiState.mediaFilter == null,
                         onClick = { onFilterChange(null) }
                     )
                     FilterChip(

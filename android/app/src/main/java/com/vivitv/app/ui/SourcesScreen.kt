@@ -98,7 +98,8 @@ fun SourcesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("💾 ${drive.label}", color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            DriveVectorIcon(size = 18.dp, color = ViviColors.Orange)
+                            Text(drive.label, color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = if (drive.isReadable) "READABLE" else "NEEDS PERMISSION",
                                 color = if (drive.isReadable) ViviColors.OnlineGreen else ViviColors.Orange,
@@ -179,7 +180,7 @@ fun SourcesScreen(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("🌐 Network Share (NAS — SMB / WebDAV)", color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("Network Share (NAS — SMB / WebDAV)", color = ViviColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Prepared in the Rust database schema so future NAS shares integrate seamlessly with your USB library and playlists.",
                     color = ViviColors.TextSecondary,

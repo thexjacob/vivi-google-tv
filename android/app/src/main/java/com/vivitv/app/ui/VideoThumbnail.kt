@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vivitv.core.MediaType
 import kotlinx.coroutines.Dispatchers
@@ -184,10 +185,7 @@ fun MediaThumbnail(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Text(
-                text = if (mediaType == MediaType.AUDIO) "🎵" else "🎬",
-                fontSize = 22.sp
-            )
+            ViviLogoIcon(size = 24.dp, color = Color(0x44FFFFFF))
         }
     }
 }
