@@ -1,0 +1,24 @@
+[package]
+name = "vivi-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "vivi_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+uniffi = { version = "0.28", features = ["cli"] }
+thiserror = "2.0"
+uuid = { version = "1.11", features = ["v4"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.14"

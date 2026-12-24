@@ -1,0 +1,19 @@
+# Rust
+rust/target/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.apk
+*.aab
+
+# Compiled native libs (rebuilt via scripts/build-rust-android.ps1)
+android/app/src/main/jniLibs/
+
+# OS
+.DS_Store
+Thumbs.db
