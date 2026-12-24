@@ -94,4 +94,4 @@ adb shell appops set com.vivitv.app MANAGE_EXTERNAL_STORAGE allow
 - [x] Native external USB drive discovery & live mount/unmount detection
 - [x] `libmpv` expanded codec playback + `MediaSession` & `AudioFocus`
 - [x] 10-foot Compose-for-TV UI with cached thumbnails & minimalist animated player OSD
-- [ ] NAS network shares (**SMB / WebDAV** — schema already prepared in `vivi-core`)
+- [ ] NAS network shares (**SMB / WebDAV** — schema already prepared in `vivi-core`; I just can't test it yet)
