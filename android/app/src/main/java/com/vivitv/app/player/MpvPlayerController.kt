@@ -81,6 +81,7 @@ class MpvPlayerController(
     private var initialized = false
     private var surfaceAttached = false
     private var pendingLoad: Pair<String, Long>? = null
+    private var pendingResumeSec: Double? = null
     private var currentLoadedUri: String? = null
     private var openPfd: ParcelFileDescriptor? = null
     private var lastTimePosUpdateMs: Long = 0L
@@ -126,13 +127,14 @@ class MpvPlayerController(
         MPVLib.setOptionString("vo", "gpu")
         MPVLib.setOptionString("gpu-context", "android")
         MPVLib.setOptionString("opengl-es", "yes")
-        MPVLib.setOptionString("hwdec", "mediacodec,mediacodec-copy")
+        MPVLib.setOptionString("hwdec", "mediacodec-copy")
         MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
         MPVLib.setOptionString("ao", "audiotrack,opensles")
         // Fast USB keyframe seeking & modest cache to prevent resume/scrub freezes
         MPVLib.setOptionString("hr-seek", "no")
         MPVLib.setOptionString("demuxer-max-bytes", "32MiB")
         MPVLib.setOptionString("demuxer-readahead-secs", "5")
+        MPVLib.setOptionString("vd-lavc-fast", "yes")
         MPVLib.setOptionString("sub-auto", "fuzzy")
         MPVLib.setOptionString("sub-ass", "yes")
         MPVLib.setOptionString("sub-font-size", prefs.subtitleSize.toString())
@@ -290,13 +292,10 @@ class MpvPlayerController(
             uriString
         }
 
-        // Start cleanly at 0 or jump to resume keyframe using per-file options (avoids global start option pollution)
-        if (startPositionMs > 5_000L) {
-            val startSec = (startPositionMs / 1000L).toString()
-            MPVLib.setOptionString("start", "+$startSec")
-        } else {
-            MPVLib.setOptionString("start", "0")
-        }
+        // Never use startup option "start=+..." (can wedge MediaCodec on mid-stream resume).
+        // Always load cleanly from 0, then seek cleanly once MPV_EVENT_FILE_LOADED fires.
+        MPVLib.setOptionString("start", "0")
+        pendingResumeSec = if (startPositionMs > 5_000L) startPositionMs / 1000.0 else null
 
         MPVLib.command(arrayOf("loadfile", mpvTarget, "replace"))
         MPVLib.setPropertyBoolean("pause", false)
@@ -510,7 +509,17 @@ class MpvPlayerController(
 
     override fun event(eventId: Int) {
         if (eventId == MPVLib.MPV_EVENT_FILE_LOADED) {
-            refreshTracksAndInfo()
+            runOnMpv {
+                val resumeSec = pendingResumeSec
+                if (resumeSec != null && initialized) {
+                    pendingResumeSec = null
+                    MPVLib.command(arrayOf("seek", resumeSec.toString(), "absolute+keyframes"))
+                }
+                if (initialized) {
+                    refreshTracksLocked()
+                    refreshStreamInfoLocked()
+                }
+            }
             updateMediaSessionState(_state.value.isPlaying, _state.value.positionSec)
         }
     }

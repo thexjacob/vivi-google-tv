@@ -130,8 +130,9 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(currentItem.id) {
-        controller.loadUri(currentItem.uri, currentItem.positionMs)
+    LaunchedEffect(currentItem.id, session.startFromBeginning) {
+        val startMs = if (session.startFromBeginning) 0L else currentItem.positionMs
+        controller.loadUri(currentItem.uri, startMs)
     }
 
     // Focus routing when OSD or side drawer opens/closes

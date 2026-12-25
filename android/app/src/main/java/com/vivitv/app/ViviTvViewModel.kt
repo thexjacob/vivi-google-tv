@@ -33,7 +33,8 @@ enum class TvNavTab(val label: String) {
 
 data class PlaybackSession(
     val queue: List<MediaItem>,
-    val currentIndex: Int
+    val currentIndex: Int,
+    val startFromBeginning: Boolean = false
 ) {
     val currentItem: MediaItem? get() = queue.getOrNull(currentIndex)
 }
@@ -490,7 +491,7 @@ class ViviTvViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun startPlayback(queue: List<MediaItem>, startIndex: Int = 0) {
+    fun startPlayback(queue: List<MediaItem>, startIndex: Int = 0, startFromBeginning: Boolean = false) {
         val playable = queue.filter { it.isAvailable }
         if (playable.isEmpty()) {
             _uiState.value = _uiState.value.copy(statusMessage = "Drive is offline — reconnect USB drive to play")
@@ -498,7 +499,10 @@ class ViviTvViewModel(application: Application) : AndroidViewModel(application) 
         }
         val target = queue.getOrNull(startIndex)
         val idx = playable.indexOfFirst { it.id == target?.id }.coerceAtLeast(0)
-        _uiState.value = _uiState.value.copy(playbackSession = PlaybackSession(playable, idx))
+        _uiState.value = _uiState.value.copy(
+            playbackSession = PlaybackSession(playable, idx, startFromBeginning),
+            addToPlaylistTarget = null
+        )
         loadBookmarksFor(playable[idx].id)
     }
 

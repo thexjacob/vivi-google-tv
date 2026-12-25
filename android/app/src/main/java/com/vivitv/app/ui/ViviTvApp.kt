@@ -281,20 +281,49 @@ fun ViviTvApp(
         }
     }
 
-    // Dialog: Add Item to Playlist
+    // Dialog: Long-Press Video Actions (Resume / Start from Beginning / Add to Playlist)
     val addTarget = uiState.addToPlaylistTarget
     if (addTarget != null) {
         Dialog(onDismissRequest = { viewModel.promptAddToPlaylist(null) }) {
             Column(
                 modifier = Modifier
-                    .width(420.dp)
+                    .width(440.dp)
                     .clip(ViviCardShape)
                     .background(ViviColors.CardSurface)
                     .border(ViviSubtleBorder, ViviCardShape)
-                    .padding(20.dp),
+                    .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Add \"${addTarget.title}\" to Playlist", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(addTarget.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+
+                if (addTarget.positionMs > 5_000L) {
+                    val totalSec = addTarget.positionMs / 1000L
+                    val h = totalSec / 3600
+                    val m = (totalSec % 3600) / 60
+                    val s = totalSec % 60
+                    val ts = if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+                    TvActionButton(
+                        label = "Resume from $ts",
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { viewModel.startPlayback(listOf(addTarget), 0, startFromBeginning = false) }
+                    )
+                }
+
+                TvActionButton(
+                    label = "Start from Beginning",
+                    primary = addTarget.positionMs <= 5_000L,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { viewModel.startPlayback(listOf(addTarget), 0, startFromBeginning = true) }
+                )
+
+                Text(
+                    "ADD TO PLAYLIST",
+                    color = ViviColors.TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
                 uiState.playlists.forEach { pl ->
                     TvActionButton(
                         label = "${pl.name} (${pl.itemCount})",
@@ -302,10 +331,10 @@ fun ViviTvApp(
                         onClick = { viewModel.addItemToPlaylist(pl.id, addTarget.id) }
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                     TvActionButton(
                         label = "+ New Playlist",
-                        primary = true,
+                        outlinedOrange = true,
                         onClick = { viewModel.openCreatePlaylistDialog(true) }
                     )
                     TvActionButton(label = "Cancel", onClick = { viewModel.promptAddToPlaylist(null) })
