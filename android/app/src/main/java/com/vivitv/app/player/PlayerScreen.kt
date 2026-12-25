@@ -99,7 +99,6 @@ fun PlayerScreen(
     var hudVisible by remember { mutableStateOf(false) }
     var hudTick by remember { mutableIntStateOf(0) }
     var osdInteractionTick by remember { mutableIntStateOf(0) }
-    var streamInfo by remember { mutableStateOf(VideoStreamInfo()) }
     var scrubPreviewSec by remember { mutableStateOf<Double?>(null) }
 
     fun showHud(msg: String) {
@@ -284,7 +283,6 @@ fun PlayerScreen(
                     holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
                             controller.attachSurface(holder.surface)
-                            controller.loadUri(currentItem.uri, currentItem.positionMs)
                         }
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                             controller.setSurfaceSize(width, height)
@@ -499,8 +497,7 @@ fun PlayerScreen(
                         MinimalVectorButton(
                             onUp = { runCatching { seekBarFocus.requestFocus() } },
                             onClick = {
-                                controller.refreshTracks()
-                                streamInfo = controller.getVideoStreamInfo()
+                                controller.refreshTracksAndInfo()
                                 menuPage = if (menuPage == SideMenuPage.ROOT) null else SideMenuPage.ROOT
                             }
                         ) {
@@ -555,13 +552,13 @@ fun PlayerScreen(
                         SideMenuPage.ROOT -> {
                             item {
                                 DrawerRow("Audio & Language", modifier = Modifier.focusRequester(drawerFocus)) {
-                                    controller.refreshTracks()
+                                    controller.refreshTracksAndInfo()
                                     menuPage = SideMenuPage.AUDIO
                                 }
                             }
                             item {
                                 DrawerRow("Subtitles") {
-                                    controller.refreshTracks()
+                                    controller.refreshTracksAndInfo()
                                     menuPage = SideMenuPage.SUBTITLES
                                 }
                             }
@@ -589,7 +586,7 @@ fun PlayerScreen(
                             }
                             item {
                                 DrawerRow("Video Information") {
-                                    streamInfo = controller.getVideoStreamInfo()
+                                    controller.refreshTracksAndInfo()
                                     menuPage = SideMenuPage.INFO
                                 }
                             }
@@ -715,6 +712,7 @@ fun PlayerScreen(
 
                         SideMenuPage.INFO -> {
                             item {
+                                val streamInfo = playerState.streamInfo
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
