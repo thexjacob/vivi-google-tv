@@ -8,6 +8,8 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.Surface
@@ -143,6 +145,7 @@ class MpvPlayerController(
         MPVLib.setOptionString("keep-open", "yes")
         MPVLib.setOptionString("force-window", "yes")
         MPVLib.init()
+        initialized = true
 
         MPVLib.addObserver(this)
         MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
@@ -152,12 +155,12 @@ class MpvPlayerController(
         MPVLib.observeProperty("video-codec", MPVLib.MPV_FORMAT_STRING)
         MPVLib.observeProperty("audio-codec-name", MPVLib.MPV_FORMAT_STRING)
 
-        setupMediaSession()
-        requestAudioFocus()
-        initialized = true
+        runCatching { setupMediaSession() }
+        runCatching { requestAudioFocus() }
     }
 
     private fun setupMediaSession() {
+        val mainHandler = Handler(Looper.getMainLooper())
         mediaSession = MediaSession(context.applicationContext, "ViviTV").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = setPaused(false)
@@ -167,7 +170,7 @@ class MpvPlayerController(
                 override fun onSeekTo(pos: Long) = seekAbsolute(pos / 1000.0)
                 override fun onSkipToNext() = onSkipNext()
                 override fun onSkipToPrevious() = onSkipPrev()
-            })
+            }, mainHandler)
             isActive = true
         }
     }
