@@ -68,14 +68,22 @@ class MpvPlayerController(
     private val onSkipPrev: () -> Unit = {}
 ) : MPVLib.EventObserver {
 
+    companion object {
+        // MPVLib holds a single process-wide native mpv_handle.
+        // Serializing ALL create/command/destroy calls on one shared single-threaded executor
+        // guarantees the previous video's MPVLib.destroy() always finishes before the next
+        // video calls MPVLib.create(), eliminating EXIT_SELF status=1 crashes.
+        private val sharedMpvExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "ViviMpvThread").apply { isDaemon = true }
+        }
+        private var globalMpvAlive = false
+    }
+
     private val prefs = PlayerPrefs(context)
     private val _state = MutableStateFlow(PlayerUiState(subtitleSize = prefs.subtitleSize))
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private val released = AtomicBoolean(false)
-    private val mpvExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "ViviMpvThread").apply { isDaemon = true }
-    }
 
     // Only accessed on mpvExecutor
     private var initialized = false
@@ -108,7 +116,7 @@ class MpvPlayerController(
     private fun runOnMpv(block: () -> Unit) {
         if (released.get()) return
         runCatching {
-            mpvExecutor.execute {
+            sharedMpvExecutor.execute {
                 if (!released.get()) {
                     try {
                         block()
@@ -122,7 +130,12 @@ class MpvPlayerController(
 
     private fun ensureInitializedLocked() {
         if (initialized) return
+        if (globalMpvAlive) {
+            runCatching { MPVLib.destroy() }
+            globalMpvAlive = false
+        }
         MPVLib.create(context.applicationContext)
+        globalMpvAlive = true
         MPVLib.setOptionString("profile", "fast")
         MPVLib.setOptionString("vo", "gpu")
         MPVLib.setOptionString("gpu-context", "android")
@@ -450,18 +463,21 @@ class MpvPlayerController(
         mediaSession = null
         abandonAudioFocus()
 
-        // Destroy mpv on its own single thread so Main UI thread NEVER blocks/ANRs on exit
+        // Destroy mpv on the shared single thread so Main UI thread never blocks AND
+        // the next video's MPVLib.create() is strictly queued after this destroy() completes.
         runCatching {
-            mpvExecutor.execute {
+            sharedMpvExecutor.execute {
                 if (initialized) {
                     initialized = false
                     surfaceAttached = false
                     runCatching { MPVLib.removeObserver(this) }
-                    runCatching { MPVLib.destroy() }
+                    if (globalMpvAlive) {
+                        runCatching { MPVLib.destroy() }
+                        globalMpvAlive = false
+                    }
                     closeCurrentFd()
                 }
             }
-            mpvExecutor.shutdown()
         }
     }
 
