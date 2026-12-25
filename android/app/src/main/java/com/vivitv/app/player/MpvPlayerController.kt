@@ -15,6 +15,7 @@ import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
 
 data class MpvTrack(
     val id: Int,
@@ -65,6 +66,7 @@ class MpvPlayerController(
 
     private var initialized = false
     private var openPfd: ParcelFileDescriptor? = null
+    private val mpvExecutor = Executors.newSingleThreadExecutor()
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -243,12 +245,21 @@ class MpvPlayerController(
 
     fun seekRelative(seconds: Int) {
         if (!initialized) return
-        MPVLib.command(arrayOf("seek", seconds.toString(), "relative"))
+        mpvExecutor.execute {
+            if (initialized) {
+                MPVLib.command(arrayOf("seek", seconds.toString(), "relative+keyframes"))
+            }
+        }
     }
 
     fun seekAbsolute(seconds: Double) {
         if (!initialized) return
-        MPVLib.command(arrayOf("seek", seconds.coerceAtLeast(0.0).toString(), "absolute"))
+        val clamped = seconds.coerceAtLeast(0.0)
+        mpvExecutor.execute {
+            if (initialized) {
+                MPVLib.command(arrayOf("seek", clamped.toString(), "absolute+keyframes"))
+            }
+        }
     }
 
     fun setPlaybackSpeed(speed: Double) {
@@ -343,14 +354,15 @@ class MpvPlayerController(
 
     fun release() {
         if (!initialized) return
+        initialized = false
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
         abandonAudioFocus()
+        mpvExecutor.shutdownNow()
         MPVLib.removeObserver(this)
         MPVLib.destroy()
         closeCurrentFd()
-        initialized = false
     }
 
     private fun closeCurrentFd() {

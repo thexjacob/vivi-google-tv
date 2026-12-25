@@ -95,10 +95,18 @@ fun PlayerScreen(
 
     var osdVisible by remember { mutableStateOf(false) }
     var menuPage by remember { mutableStateOf<SideMenuPage?>(null) }
-    var hudBadge by remember { mutableStateOf<String?>(null) }
+    var hudText by remember { mutableStateOf("") }
+    var hudVisible by remember { mutableStateOf(false) }
+    var hudTick by remember { mutableIntStateOf(0) }
     var osdInteractionTick by remember { mutableIntStateOf(0) }
     var streamInfo by remember { mutableStateOf(VideoStreamInfo()) }
     var scrubPreviewSec by remember { mutableStateOf<Double?>(null) }
+
+    fun showHud(msg: String) {
+        hudText = msg
+        hudVisible = true
+        hudTick++
+    }
 
     val playerRootFocus = remember { FocusRequester() }
     val playPauseFocus = remember { FocusRequester() }
@@ -152,11 +160,18 @@ fun PlayerScreen(
         }
     }
 
-    // Clear brief HUD badge
-    LaunchedEffect(hudBadge) {
-        if (hudBadge != null) {
-            delay(1100)
-            hudBadge = null
+    // Always auto-hide brief HUD badge after 900ms (resets cleanly on every press)
+    LaunchedEffect(hudTick) {
+        if (hudTick > 0) {
+            delay(900)
+            hudVisible = false
+        }
+    }
+
+    // Hide HUD badge immediately if full controls or menu open
+    LaunchedEffect(osdVisible, menuPage) {
+        if (osdVisible || menuPage != null) {
+            hudVisible = false
         }
     }
 
@@ -222,25 +237,25 @@ fun PlayerScreen(
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                             controller.seekRelative(10)
-                            hudBadge = "+10s"
+                            showHud("+10s")
                             true
                         }
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
                             controller.seekRelative(-10)
-                            hudBadge = "-10s"
+                            showHud("-10s")
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!osdVisible && menuPage == null) {
                                 controller.seekRelative(-10)
-                                hudBadge = "-10s"
+                                showHud("-10s")
                                 true
                             } else false
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!osdVisible && menuPage == null) {
                                 controller.seekRelative(10)
-                                hudBadge = "+10s"
+                                showHud("+10s")
                                 true
                             } else false
                         }
@@ -284,9 +299,9 @@ fun PlayerScreen(
 
         // Animated Center HUD Badge (+/-10s or Bookmark saved)
         AnimatedVisibility(
-            visible = hudBadge != null,
-            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.85f, animationSpec = tween(140)),
-            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.9f, animationSpec = tween(180)),
+            visible = hudVisible,
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.88f, animationSpec = tween(120)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.92f, animationSpec = tween(160)),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
@@ -296,7 +311,7 @@ fun PlayerScreen(
                     .border(1.5.dp, ViviColors.Orange, RoundedCornerShape(14.dp))
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
-                Text(hudBadge ?: "", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(hudText, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -651,7 +666,7 @@ fun PlayerScreen(
                                 ) {
                                     val posMs = (playerState.positionSec * 1000).toLong()
                                     onAddBookmark(currentItem.id, posMs, "Bookmark $currentTs")
-                                    hudBadge = "Saved $currentTs"
+                                    showHud("Saved $currentTs")
                                 }
                             }
                             itemsIndexed(bookmarks) { _, bm ->
@@ -691,7 +706,7 @@ fun PlayerScreen(
                                         modifier = if (idx == 0) Modifier.focusRequester(drawerFocus) else Modifier
                                     ) {
                                         onAddCurrentToPlaylist(pl.id, currentItem.id)
-                                        hudBadge = "Added to ${pl.name}"
+                                        showHud("Added to ${pl.name}")
                                         menuPage = null
                                     }
                                 }
