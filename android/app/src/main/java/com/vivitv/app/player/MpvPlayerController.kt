@@ -50,7 +50,8 @@ data class PlayerUiState(
     val audioTracks: List<MpvTrack> = emptyList(),
     val subtitleTracks: List<MpvTrack> = emptyList(),
     val streamInfo: VideoStreamInfo = VideoStreamInfo(),
-    val eofReached: Boolean = false
+    val eofReached: Boolean = false,
+    val errorMessage: String? = null
 )
 
 /**
@@ -66,7 +67,7 @@ class MpvPlayerController(
     private val context: Context,
     private val onSkipNext: () -> Unit = {},
     private val onSkipPrev: () -> Unit = {}
-) : MPVLib.EventObserver {
+) : MPVLib.EventObserver, MPVLib.LogObserver {
 
     companion object {
         // MPVLib holds a single process-wide native mpv_handle.
@@ -91,6 +92,9 @@ class MpvPlayerController(
     private var pendingLoad: Pair<String, Long>? = null
     private var pendingResumeSec: Double? = null
     private var currentLoadedUri: String? = null
+    private var currentStartMs: Long = 0L
+    private var fileLoadedSuccessfully = false
+    private var triedFallback = false
     private var openPfd: ParcelFileDescriptor? = null
     private var lastTimePosUpdateMs: Long = 0L
 
@@ -137,17 +141,18 @@ class MpvPlayerController(
         MPVLib.create(context.applicationContext)
         globalMpvAlive = true
         MPVLib.setOptionString("profile", "fast")
-        MPVLib.setOptionString("vo", "gpu")
+        // Do NOT set vo=gpu before Surface is attached (prevents EGL_BAD_NATIVE_WINDOW)
+        MPVLib.setOptionString("vo", "null")
         MPVLib.setOptionString("gpu-context", "android")
         MPVLib.setOptionString("opengl-es", "yes")
-        MPVLib.setOptionString("hwdec", "mediacodec-copy")
+        // auto-safe tries MediaCodec hardware decoding and cleanly falls back to FFmpeg software decoding
+        MPVLib.setOptionString("hwdec", "auto-safe")
         MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
         MPVLib.setOptionString("ao", "audiotrack,opensles")
         // Fast USB keyframe seeking & modest cache to prevent resume/scrub freezes
         MPVLib.setOptionString("hr-seek", "no")
         MPVLib.setOptionString("demuxer-max-bytes", "32MiB")
         MPVLib.setOptionString("demuxer-readahead-secs", "5")
-        MPVLib.setOptionString("vd-lavc-fast", "yes")
         MPVLib.setOptionString("sub-auto", "fuzzy")
         MPVLib.setOptionString("sub-ass", "yes")
         MPVLib.setOptionString("sub-font-size", prefs.subtitleSize.toString())
@@ -158,11 +163,11 @@ class MpvPlayerController(
             MPVLib.setOptionString("slang", prefs.preferredSubLang)
         }
         MPVLib.setOptionString("keep-open", "yes")
-        MPVLib.setOptionString("force-window", "yes")
         MPVLib.init()
         initialized = true
 
         MPVLib.addObserver(this)
+        MPVLib.addLogObserver(this)
         MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE)
         MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
@@ -282,27 +287,62 @@ class MpvPlayerController(
         }
     }
 
-    private fun loadUriLocked(uriString: String, startPositionMs: Long) {
+    private fun loadUriLocked(uriString: String, startPositionMs: Long, forceFdAndSoftware: Boolean = false) {
         closeCurrentFd()
         requestAudioFocus()
         currentLoadedUri = uriString
+        currentStartMs = startPositionMs
+        fileLoadedSuccessfully = false
+        if (!forceFdAndSoftware) {
+            triedFallback = false
+        }
         _state.value = _state.value.copy(
             eofReached = false,
+            errorMessage = null,
             positionSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
         )
 
         val uri = Uri.parse(uriString)
-        val mpvTarget = if (uri.scheme == "content") {
-            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-            if (pfd != null) {
-                openPfd = pfd
-                "fd://${pfd.fd}"
-            } else {
-                Log.e("MpvPlayerController", "Could not open file descriptor for $uriString")
-                return
+        val needsFd = forceFdAndSoftware ||
+            uri.scheme == "content" ||
+            uriString.contains(":") ||
+            uriString.contains("#") ||
+            uriString.contains("?") ||
+            uriString.contains("%")
+
+        val mpvTarget = when {
+            uri.scheme == "content" -> {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    openPfd = pfd
+                    "fd://${pfd.fd}"
+                } else {
+                    _state.value = _state.value.copy(errorMessage = "Could not open file descriptor")
+                    return
+                }
             }
+            needsFd -> {
+                val file = java.io.File(uriString)
+                if (!file.exists()) {
+                    _state.value = _state.value.copy(errorMessage = "File not found: ${file.name}")
+                    return
+                }
+                val pfd = runCatching { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }.getOrNull()
+                if (pfd != null) {
+                    openPfd = pfd
+                    "fd://${pfd.fd}"
+                } else {
+                    uriString
+                }
+            }
+            else -> uriString
+        }
+
+        if (forceFdAndSoftware) {
+            Log.w("MpvPlayerController", "Retrying $uriString with hwdec=no and fd:// fallback")
+            MPVLib.setPropertyString("hwdec", "no")
         } else {
-            uriString
+            MPVLib.setPropertyString("hwdec", "auto-safe")
         }
 
         // Never use startup option "start=+..." (can wedge MediaCodec on mid-stream resume).
@@ -471,6 +511,7 @@ class MpvPlayerController(
                     initialized = false
                     surfaceAttached = false
                     runCatching { MPVLib.removeObserver(this) }
+                    runCatching { MPVLib.removeLogObserver(this) }
                     if (globalMpvAlive) {
                         runCatching { MPVLib.destroy() }
                         globalMpvAlive = false
@@ -524,19 +565,39 @@ class MpvPlayerController(
     }
 
     override fun event(eventId: Int) {
-        if (eventId == MPVLib.MPV_EVENT_FILE_LOADED) {
-            runOnMpv {
-                val resumeSec = pendingResumeSec
-                if (resumeSec != null && initialized) {
-                    pendingResumeSec = null
-                    MPVLib.command(arrayOf("seek", resumeSec.toString(), "absolute+keyframes"))
+        when (eventId) {
+            MPVLib.MPV_EVENT_FILE_LOADED -> {
+                runOnMpv {
+                    fileLoadedSuccessfully = true
+                    val resumeSec = pendingResumeSec
+                    if (resumeSec != null && initialized) {
+                        pendingResumeSec = null
+                        MPVLib.command(arrayOf("seek", resumeSec.toString(), "absolute+keyframes"))
+                    }
+                    if (initialized) {
+                        refreshTracksLocked()
+                        refreshStreamInfoLocked()
+                    }
                 }
-                if (initialized) {
-                    refreshTracksLocked()
-                    refreshStreamInfoLocked()
+                updateMediaSessionState(_state.value.isPlaying, _state.value.positionSec)
+            }
+            MPVLib.MPV_EVENT_END_FILE -> {
+                runOnMpv {
+                    val uri = currentLoadedUri
+                    if (!fileLoadedSuccessfully && !triedFallback && uri != null && initialized) {
+                        triedFallback = true
+                        loadUriLocked(uri, currentStartMs, forceFdAndSoftware = true)
+                    } else if (!fileLoadedSuccessfully && triedFallback) {
+                        _state.value = _state.value.copy(errorMessage = "Unable to decode this video file")
+                    }
                 }
             }
-            updateMediaSessionState(_state.value.isPlaying, _state.value.positionSec)
+        }
+    }
+
+    override fun logMessage(prefix: String, level: Int, text: String) {
+        if (level <= MPVLib.MPV_LOG_LEVEL_WARN) {
+            Log.w("ViviMpv", "[$prefix] $text")
         }
     }
 }

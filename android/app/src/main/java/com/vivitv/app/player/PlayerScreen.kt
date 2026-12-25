@@ -296,6 +296,20 @@ fun PlayerScreen(
             }
         )
 
+        // Error message overlay if playback failed even after software + fd:// fallback
+        playerState.errorMessage?.let { err ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xDD14161D))
+                    .border(1.5.dp, ViviColors.OfflineRed, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                Text(err, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
         // Animated Center HUD Badge (+/-10s or Bookmark saved)
         AnimatedVisibility(
             visible = hudVisible,
