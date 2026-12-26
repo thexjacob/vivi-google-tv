@@ -17,7 +17,9 @@ import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -55,13 +57,14 @@ data class PlayerUiState(
 )
 
 /**
- * Thread-safe, ANR-proof wrapper around libmpv (dev.jdtech.mpv:libmpv).
+ * Thread-safe, deadlock-proof wrapper around libmpv (dev.jdtech.mpv:libmpv).
  *
- * Key guarantees:
- * - ALL blocking MPVLib JNI calls run on a dedicated single-threaded executor (never on the UI thread).
- * - Rapid seeks are coalesced so scrubbing never queues a backlog or triggers Android ANRs.
- * - loadUri waits until the SurfaceView is attached (eliminating double-loadfile freezes on resume).
- * - Uses fast keyframe seeking (`hr-seek=no`, `relative+keyframes`, `absolute+keyframes`) for instant USB seeking.
+ * Key architecture:
+ * - Keeps ONE process-wide libmpv instance initialized (never destroys/recreates between videos,
+ *   eliminating EGL teardown deadlocks and EXIT_SELF status=1 races).
+ * - Detaches Surface synchronously inside surfaceDestroyed() (with bounded timeout) so mpv never
+ *   renders into a freed SurfaceView buffer.
+ * - Runs all load/seek/track commands on a single shared background thread with coalesced seeks.
  */
 class MpvPlayerController(
     private val context: Context,
@@ -70,14 +73,11 @@ class MpvPlayerController(
 ) : MPVLib.EventObserver, MPVLib.LogObserver {
 
     companion object {
-        // MPVLib holds a single process-wide native mpv_handle.
-        // Serializing ALL create/command/destroy calls on one shared single-threaded executor
-        // guarantees the previous video's MPVLib.destroy() always finishes before the next
-        // video calls MPVLib.create(), eliminating EXIT_SELF status=1 crashes.
         private val sharedMpvExecutor = Executors.newSingleThreadExecutor { r ->
             Thread(r, "ViviMpvThread").apply { isDaemon = true }
         }
-        private var globalMpvAlive = false
+        @Volatile
+        private var globalMpvInitialized = false
     }
 
     private val prefs = PlayerPrefs(context)
@@ -86,8 +86,7 @@ class MpvPlayerController(
 
     private val released = AtomicBoolean(false)
 
-    // Only accessed on mpvExecutor
-    private var initialized = false
+    // Only accessed on sharedMpvExecutor
     private var surfaceAttached = false
     private var pendingLoad: Pair<String, Long>? = null
     private var pendingResumeSec: Double? = null
@@ -98,7 +97,6 @@ class MpvPlayerController(
     private var openPfd: ParcelFileDescriptor? = null
     private var lastTimePosUpdateMs: Long = 0L
 
-    // Coalesced pending seek so rapid scrub presses only execute the latest seek
     private sealed class PendingSeek {
         data class Relative(val deltaSec: Int) : PendingSeek()
         data class Absolute(val posSec: Double) : PendingSeek()
@@ -133,49 +131,44 @@ class MpvPlayerController(
     }
 
     private fun ensureInitializedLocked() {
-        if (initialized) return
-        if (globalMpvAlive) {
-            runCatching { MPVLib.destroy() }
-            globalMpvAlive = false
+        if (!globalMpvInitialized) {
+            MPVLib.create(context.applicationContext)
+            MPVLib.setOptionString("profile", "fast")
+            MPVLib.setOptionString("vo", "null")
+            MPVLib.setOptionString("gpu-context", "android")
+            MPVLib.setOptionString("opengl-es", "yes")
+            MPVLib.setOptionString("hwdec", "auto-safe")
+            MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
+            MPVLib.setOptionString("ao", "audiotrack,opensles")
+            MPVLib.setOptionString("hr-seek", "no")
+            MPVLib.setOptionString("demuxer-max-bytes", "32MiB")
+            MPVLib.setOptionString("demuxer-readahead-secs", "5")
+            MPVLib.setOptionString("sub-auto", "fuzzy")
+            MPVLib.setOptionString("sub-ass", "yes")
+            MPVLib.setOptionString("sub-font-size", prefs.subtitleSize.toString())
+            if (prefs.preferredAudioLang.isNotBlank()) {
+                MPVLib.setOptionString("alang", prefs.preferredAudioLang)
+            }
+            if (prefs.preferredSubLang.isNotBlank()) {
+                MPVLib.setOptionString("slang", prefs.preferredSubLang)
+            }
+            MPVLib.setOptionString("keep-open", "yes")
+            MPVLib.init()
+
+            MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
+            MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE)
+            MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
+            MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG)
+            MPVLib.observeProperty("video-codec", MPVLib.MPV_FORMAT_STRING)
+            MPVLib.observeProperty("audio-codec-name", MPVLib.MPV_FORMAT_STRING)
+            globalMpvInitialized = true
         }
-        MPVLib.create(context.applicationContext)
-        globalMpvAlive = true
-        MPVLib.setOptionString("profile", "fast")
-        // Do NOT set vo=gpu before Surface is attached (prevents EGL_BAD_NATIVE_WINDOW)
-        MPVLib.setOptionString("vo", "null")
-        MPVLib.setOptionString("gpu-context", "android")
-        MPVLib.setOptionString("opengl-es", "yes")
-        // auto-safe tries MediaCodec hardware decoding and cleanly falls back to FFmpeg software decoding
-        MPVLib.setOptionString("hwdec", "auto-safe")
-        MPVLib.setOptionString("hwdec-codecs", "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
-        MPVLib.setOptionString("ao", "audiotrack,opensles")
-        // Fast USB keyframe seeking & modest cache to prevent resume/scrub freezes
-        MPVLib.setOptionString("hr-seek", "no")
-        MPVLib.setOptionString("demuxer-max-bytes", "32MiB")
-        MPVLib.setOptionString("demuxer-readahead-secs", "5")
-        MPVLib.setOptionString("sub-auto", "fuzzy")
-        MPVLib.setOptionString("sub-ass", "yes")
-        MPVLib.setOptionString("sub-font-size", prefs.subtitleSize.toString())
-        if (prefs.preferredAudioLang.isNotBlank()) {
-            MPVLib.setOptionString("alang", prefs.preferredAudioLang)
-        }
-        if (prefs.preferredSubLang.isNotBlank()) {
-            MPVLib.setOptionString("slang", prefs.preferredSubLang)
-        }
-        MPVLib.setOptionString("keep-open", "yes")
-        MPVLib.init()
-        initialized = true
 
         MPVLib.addObserver(this)
         MPVLib.addLogObserver(this)
-        MPVLib.observeProperty("time-pos", MPVLib.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("duration", MPVLib.MPV_FORMAT_DOUBLE)
-        MPVLib.observeProperty("pause", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("eof-reached", MPVLib.MPV_FORMAT_FLAG)
-        MPVLib.observeProperty("video-codec", MPVLib.MPV_FORMAT_STRING)
-        MPVLib.observeProperty("audio-codec-name", MPVLib.MPV_FORMAT_STRING)
-
-        runCatching { setupMediaSession() }
+        if (mediaSession == null) {
+            runCatching { setupMediaSession() }
+        }
         runCatching { requestAudioFocus() }
     }
 
@@ -261,18 +254,25 @@ class MpvPlayerController(
 
     fun setSurfaceSize(width: Int, height: Int) {
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
         }
     }
 
+    /**
+     * Must complete BEFORE Android's surfaceDestroyed() returns so mpv stops rendering
+     * before SurfaceView frees its native graphic buffers.
+     */
     fun detachSurface() {
-        runOnMpv {
-            if (!initialized) return@runOnMpv
-            surfaceAttached = false
-            MPVLib.setPropertyString("vo", "null")
-            MPVLib.detachSurface()
-        }
+        if (!globalMpvInitialized) return
+        val future = runCatching {
+            sharedMpvExecutor.submit {
+                surfaceAttached = false
+                runCatching { MPVLib.setPropertyString("vo", "null") }
+                runCatching { MPVLib.detachSurface() }
+            }
+        }.getOrNull()
+        runCatching { future?.get(1500, TimeUnit.MILLISECONDS) }
     }
 
     fun loadUri(uriString: String, startPositionMs: Long = 0L) {
@@ -282,7 +282,7 @@ class MpvPlayerController(
                 pendingLoad = uriString to startPositionMs
                 return@runOnMpv
             }
-            if (currentLoadedUri == uriString) return@runOnMpv
+            if (currentLoadedUri == uriString && fileLoadedSuccessfully) return@runOnMpv
             loadUriLocked(uriString, startPositionMs)
         }
     }
@@ -322,7 +322,7 @@ class MpvPlayerController(
                 }
             }
             needsFd -> {
-                val file = java.io.File(uriString)
+                val file = File(uriString)
                 if (!file.exists()) {
                     _state.value = _state.value.copy(errorMessage = "File not found: ${file.name}")
                     return
@@ -338,15 +338,9 @@ class MpvPlayerController(
             else -> uriString
         }
 
-        if (forceFdAndSoftware) {
-            Log.w("MpvPlayerController", "Retrying $uriString with hwdec=no and fd:// fallback")
-            MPVLib.setPropertyString("hwdec", "no")
-        } else {
-            MPVLib.setPropertyString("hwdec", "auto-safe")
-        }
-
-        // Never use startup option "start=+..." (can wedge MediaCodec on mid-stream resume).
-        // Always load cleanly from 0, then seek cleanly once MPV_EVENT_FILE_LOADED fires.
+        Log.i("MpvPlayerController", "Loading media (fallback=$forceFdAndSoftware, target=$mpvTarget)")
+        MPVLib.setPropertyString("hwdec", if (forceFdAndSoftware) "no" else "auto-safe")
+        MPVLib.setPropertyDouble("speed", 1.0)
         MPVLib.setOptionString("start", "0")
         pendingResumeSec = if (startPositionMs > 5_000L) startPositionMs / 1000.0 else null
 
@@ -357,7 +351,7 @@ class MpvPlayerController(
     fun setPaused(paused: Boolean) {
         _state.value = _state.value.copy(isPlaying = !paused)
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             if (!paused) requestAudioFocus()
             MPVLib.setPropertyBoolean("pause", paused)
         }
@@ -368,7 +362,6 @@ class MpvPlayerController(
     }
 
     fun seekRelative(seconds: Int) {
-        // Coalesce consecutive relative skips into one clean seek
         latestSeek.getAndUpdate { prev ->
             when (prev) {
                 is PendingSeek.Relative -> PendingSeek.Relative(prev.deltaSec + seconds)
@@ -389,7 +382,7 @@ class MpvPlayerController(
             try {
                 while (true) {
                     val req = latestSeek.getAndSet(null) ?: break
-                    if (!initialized) break
+                    if (!globalMpvInitialized) break
                     when (req) {
                         is PendingSeek.Relative -> {
                             MPVLib.command(arrayOf("seek", req.deltaSec.toString(), "relative+keyframes"))
@@ -409,7 +402,7 @@ class MpvPlayerController(
     fun setPlaybackSpeed(speed: Double) {
         _state.value = _state.value.copy(playbackSpeed = speed)
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             MPVLib.setPropertyDouble("speed", speed)
             updateMediaSessionState(_state.value.isPlaying, _state.value.positionSec)
         }
@@ -419,7 +412,7 @@ class MpvPlayerController(
         prefs.subtitleSize = size
         _state.value = _state.value.copy(subtitleSize = size)
         runOnMpv {
-            if (initialized) {
+            if (globalMpvInitialized) {
                 MPVLib.setPropertyString("sub-font-size", size.toString())
             }
         }
@@ -427,7 +420,7 @@ class MpvPlayerController(
 
     fun selectAudioTrack(trackId: Int) {
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             MPVLib.setPropertyInt("aid", trackId)
             refreshTracksLocked()
         }
@@ -435,7 +428,7 @@ class MpvPlayerController(
 
     fun selectSubtitleTrack(trackId: Int?) {
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             if (trackId == null) {
                 MPVLib.setPropertyString("sid", "no")
             } else {
@@ -447,7 +440,7 @@ class MpvPlayerController(
 
     fun refreshTracksAndInfo() {
         runOnMpv {
-            if (!initialized) return@runOnMpv
+            if (!globalMpvInitialized) return@runOnMpv
             refreshTracksLocked()
             refreshStreamInfoLocked()
         }
@@ -503,21 +496,23 @@ class MpvPlayerController(
         mediaSession = null
         abandonAudioFocus()
 
-        // Destroy mpv on the shared single thread so Main UI thread never blocks AND
-        // the next video's MPVLib.create() is strictly queued after this destroy() completes.
+        // Stop playback & detach surface cleanly without destroying global mpv instance
         runCatching {
             sharedMpvExecutor.execute {
-                if (initialized) {
-                    initialized = false
-                    surfaceAttached = false
-                    runCatching { MPVLib.removeObserver(this) }
-                    runCatching { MPVLib.removeLogObserver(this) }
-                    if (globalMpvAlive) {
-                        runCatching { MPVLib.destroy() }
-                        globalMpvAlive = false
+                runCatching { MPVLib.removeObserver(this) }
+                runCatching { MPVLib.removeLogObserver(this) }
+                if (globalMpvInitialized) {
+                    runCatching { MPVLib.setPropertyBoolean("pause", true) }
+                    runCatching { MPVLib.command(arrayOf("stop")) }
+                    if (surfaceAttached) {
+                        surfaceAttached = false
+                        runCatching { MPVLib.setPropertyString("vo", "null") }
+                        runCatching { MPVLib.detachSurface() }
                     }
-                    closeCurrentFd()
                 }
+                currentLoadedUri = null
+                pendingLoad = null
+                closeCurrentFd()
             }
         }
     }
@@ -569,12 +564,13 @@ class MpvPlayerController(
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 runOnMpv {
                     fileLoadedSuccessfully = true
+                    Log.i("MpvPlayerController", "MPV_EVENT_FILE_LOADED")
                     val resumeSec = pendingResumeSec
-                    if (resumeSec != null && initialized) {
+                    if (resumeSec != null && globalMpvInitialized) {
                         pendingResumeSec = null
                         MPVLib.command(arrayOf("seek", resumeSec.toString(), "absolute+keyframes"))
                     }
-                    if (initialized) {
+                    if (globalMpvInitialized) {
                         refreshTracksLocked()
                         refreshStreamInfoLocked()
                     }
@@ -584,7 +580,7 @@ class MpvPlayerController(
             MPVLib.MPV_EVENT_END_FILE -> {
                 runOnMpv {
                     val uri = currentLoadedUri
-                    if (!fileLoadedSuccessfully && !triedFallback && uri != null && initialized) {
+                    if (!fileLoadedSuccessfully && !triedFallback && uri != null && globalMpvInitialized) {
                         triedFallback = true
                         loadUriLocked(uri, currentStartMs, forceFdAndSoftware = true)
                     } else if (!fileLoadedSuccessfully && triedFallback) {
