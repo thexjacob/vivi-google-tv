@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -13,9 +15,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vivitv.app.BuildConfig
 import com.vivitv.app.ViviUiState
 import com.vivitv.app.data.MountedDrive
 import com.vivitv.app.ui.theme.ViviCardShape
@@ -30,7 +34,9 @@ fun SourcesScreen(
     onScanAllDrives: () -> Unit,
     onScanDrive: (MountedDrive) -> Unit,
     onRequestStoragePermission: () -> Unit,
-    onRemoveSource: (String) -> Unit
+    onRemoveSource: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -165,6 +171,75 @@ fun SourcesScreen(
                         danger = true,
                         modifier = Modifier.focusProperties { left = railFocusRequester },
                         onClick = { onRemoveSource(source.id) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ViviCardShape)
+                    .background(ViviColors.CardSurface)
+                    .border(ViviSubtleBorder, ViviCardShape)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "App Updates (GitHub)",
+                            color = ViviColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = uiState.updateStatusText
+                                ?: "Installed: v${BuildConfig.VERSION_NAME} • thexjacob/vivi-google-tv",
+                            color = if (uiState.availableUpdate != null) ViviColors.Orange else ViviColors.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (uiState.availableUpdate != null) {
+                            TvActionButton(
+                                label = if (uiState.updateDownloadProgress != null) "Downloading…" else "Download & Install v${uiState.availableUpdate.version}",
+                                primary = true,
+                                modifier = Modifier.focusProperties { left = railFocusRequester },
+                                onClick = onInstallUpdate
+                            )
+                        }
+                        TvActionButton(
+                            label = if (uiState.updateChecking) "Checking…" else "Check for Updates",
+                            outlinedOrange = uiState.availableUpdate == null,
+                            modifier = Modifier.focusProperties { left = railFocusRequester },
+                            onClick = onCheckUpdates
+                        )
+                    }
+                }
+
+                uiState.updateDownloadProgress?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = ViviColors.Orange,
+                        trackColor = Color(0x33FFFFFF)
+                    )
+                }
+
+                uiState.availableUpdate?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                    Text(
+                        text = notes.take(280),
+                        color = ViviColors.TextSecondary,
+                        fontSize = 12.sp
                     )
                 }
             }

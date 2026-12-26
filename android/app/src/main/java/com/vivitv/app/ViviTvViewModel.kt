@@ -7,8 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.vivitv.app.data.DriveDiscovery
 import com.vivitv.app.data.FileSystemBrowser
 import com.vivitv.app.data.FsEntry
+import com.vivitv.app.data.GitHubUpdater
 import com.vivitv.app.data.MountedDrive
+import com.vivitv.app.data.ReleaseUpdateInfo
 import com.vivitv.app.data.SafDriveScanner
+import com.vivitv.app.data.UpdateCheckResult
 import com.vivitv.app.data.ViviRepository
 import com.vivitv.core.MediaItem
 import com.vivitv.core.MediaSourceRecord
@@ -66,7 +69,11 @@ data class ViviUiState(
     val playbackSession: PlaybackSession? = null,
     val currentBookmarks: List<VideoBookmark> = emptyList(),
     val addToPlaylistTarget: MediaItem? = null,
-    val showCreatePlaylistDialog: Boolean = false
+    val showCreatePlaylistDialog: Boolean = false,
+    val updateChecking: Boolean = false,
+    val availableUpdate: ReleaseUpdateInfo? = null,
+    val updateStatusText: String? = null,
+    val updateDownloadProgress: Float? = null
 )
 
 class ViviTvViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,6 +83,7 @@ class ViviTvViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         discoverAndScanMountedDrives()
+        checkForUpdates(silent = true)
     }
 
     fun selectTab(tab: TvNavTab) {
@@ -566,5 +574,65 @@ class ViviTvViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearStatus() {
         _uiState.value = _uiState.value.copy(statusMessage = null)
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(updateChecking = true, updateStatusText = "Checking GitHub Releases…")
+            }
+            when (val res = GitHubUpdater.checkLatestRelease()) {
+                is UpdateCheckResult.Available -> {
+                    _uiState.value = _uiState.value.copy(
+                        updateChecking = false,
+                        availableUpdate = res.info,
+                        updateStatusText = "Update available: v${res.info.version}"
+                    )
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.value = _uiState.value.copy(
+                        updateChecking = false,
+                        availableUpdate = null,
+                        updateStatusText = if (silent) null else "Up to date (v${res.currentVersion})"
+                    )
+                }
+                is UpdateCheckResult.Error -> {
+                    _uiState.value = _uiState.value.copy(
+                        updateChecking = false,
+                        updateStatusText = if (silent) null else "Update check failed: ${res.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.updateDownloadProgress != null) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                updateDownloadProgress = 0f,
+                updateStatusText = "Downloading v${info.version}…"
+            )
+            try {
+                val apkFile = GitHubUpdater.downloadApk(getApplication(), info.apkDownloadUrl) { pct ->
+                    _uiState.value = _uiState.value.copy(updateDownloadProgress = pct)
+                }
+                val launched = GitHubUpdater.installApk(getApplication(), apkFile)
+                _uiState.value = _uiState.value.copy(
+                    updateDownloadProgress = null,
+                    updateStatusText = if (launched) {
+                        "Launching installer for v${info.version}…"
+                    } else {
+                        "Enable 'Install unknown apps' for Vivi TV, then click Install again"
+                    }
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    updateDownloadProgress = null,
+                    updateStatusText = "Download failed: ${e.message}"
+                )
+            }
+        }
     }
 }

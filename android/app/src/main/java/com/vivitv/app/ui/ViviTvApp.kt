@@ -194,7 +194,13 @@ fun ViviTvApp(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(if (onlineCount > 0) ViviColors.OnlineGreen else ViviColors.TextMuted)
+                                .background(
+                                    when {
+                                        uiState.availableUpdate != null -> ViviColors.Orange
+                                        onlineCount > 0 -> ViviColors.OnlineGreen
+                                        else -> ViviColors.TextMuted
+                                    }
+                                )
                         )
                     }
                 }
@@ -254,7 +260,9 @@ fun ViviTvApp(
                         onScanAllDrives = { viewModel.discoverAndScanMountedDrives() },
                         onScanDrive = { viewModel.scanSingleDrive(it) },
                         onRequestStoragePermission = onRequestStoragePermission,
-                        onRemoveSource = { viewModel.removeSource(it) }
+                        onRemoveSource = { viewModel.removeSource(it) },
+                        onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                        onInstallUpdate = { viewModel.downloadAndInstallUpdate() }
                     )
                 }
             }
